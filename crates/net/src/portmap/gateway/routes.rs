@@ -457,3 +457,51 @@ mod tests {
         }
     }
 }
+
+/// Temporary: against the Mac's own answer.
+#[cfg(all(test, target_os = "macos"))]
+mod real {
+    use super::*;
+
+    /// `gateway` and `interface` from `route -n get`.
+    fn asked(family: &str) -> (Option<String>, Option<String>) {
+        let out = std::process::Command::new("/sbin/route")
+            .args(["-n", "get", family, "default"])
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        println!("route -n get {family} default:\n{text}");
+        let find = |name: &str| {
+            text.lines()
+                .find_map(|l| l.trim().strip_prefix(name).map(|v| v.trim().to_owned()))
+        };
+        (find("gateway:"), find("interface:"))
+    }
+
+    #[test]
+    fn real_ipv4_gateway_is_the_systems() {
+        let (gateway, _) = asked("-inet");
+        let ours = default_gateway();
+        println!("ours: {ours:?}");
+        assert_eq!(ours, gateway.and_then(|g| g.parse().ok()));
+        assert!(ours.is_some(), "this Mac has no IPv4 gateway to compare");
+    }
+
+    #[test]
+    fn real_ipv6_gateway_is_the_systems() {
+        let (gateway, interface) = asked("-inet6");
+        let ours = default_gateway_v6(5351);
+        println!("ours: {ours:?}");
+        let address = gateway.and_then(|g| g.split('%').next()?.parse::<Ipv6Addr>().ok());
+        assert_eq!(ours.map(|o| *o.ip()), address);
+        if let (Some(ours), Some(interface)) = (ours, interface)
+            && ours.scope_id() != 0
+        {
+            let name = std::ffi::CString::new(interface).unwrap();
+            // SAFETY: a string that ends in a null.
+            assert_eq!(ours.scope_id(), unsafe {
+                libc::if_nametoindex(name.as_ptr())
+            });
+        }
+    }
+}

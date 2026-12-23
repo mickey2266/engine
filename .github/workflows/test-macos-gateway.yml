@@ -1,0 +1,27 @@
+# Temporary: runs the Apple gateway code on a real Mac. Only on this branch.
+name: Test the gateway on macOS
+on:
+  push:
+    branches: [test-macos-gateway]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: getmac
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust
+        run: |
+          command -v rustup || curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.cargo/bin:$PATH"
+          rustup toolchain install 1.99 --profile minimal --target aarch64-apple-ios --target aarch64-apple-tvos
+      - name: The Mac
+        run: sw_vers; uname -m; netstat -rn | head -20
+      - name: Tests, with the layout checked against Apple's
+        run: cargo +1.99 test --locked -p net gateway -- --nocapture --test-threads=1
+      - name: Compiles for iPhone and Apple TV
+        run: |
+          cargo +1.99 check --locked -p net --target aarch64-apple-ios
+          cargo +1.99 check --locked -p net --target aarch64-apple-tvos
